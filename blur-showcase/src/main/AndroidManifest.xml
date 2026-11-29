@@ -18,6 +18,8 @@
     <application
         android:label="Blur Showcase"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- Lets Perfetto and the Android Studio profiler trace the release build. -->
+        <profileable android:shell="true" />
         <!--
           Extras: "screen" (glass, gradient, layers or motion) opens that screen; "autoplay" (boolean)
           plays scripted motion. scripts/record-demo.ps1 uses both.

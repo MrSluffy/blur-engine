@@ -322,6 +322,41 @@ class BlurViewScreenTest {
         }
     }
 
+    /**
+     * Redraws that leave the content behind unchanged still capture, but must not blur again;
+     * a real change behind the view must be blurred and shown.
+     */
+    @Test fun unchangedContentIsNotBlurredAgain() {
+        ActivityScenario.launch(BlurTestActivity::class.java).use { s ->
+            screenshot()
+            var captures = 0
+            var blurs = 0
+            s.onActivity { captures = it.blurView.captureCount; blurs = it.blurView.blurCount }
+            // Ten window redraws with nothing changed behind the view.
+            repeat(10) {
+                s.onActivity { it.window.decorView.invalidate() }
+                instrumentation.waitForIdleSync()
+                SystemClock.sleep(32)
+            }
+            var capturesAfter = 0
+            var blursAfter = 0
+            s.onActivity { capturesAfter = it.blurView.captureCount; blursAfter = it.blurView.blurCount }
+            Log.i(tag, "api=${Build.VERSION.SDK_INT} unchanged: captures ${capturesAfter - captures}, blurs ${blursAfter - blurs}")
+            assertTrue(capturesAfter - captures >= 5, "redraws should still capture: ${capturesAfter - captures}")
+            assertEquals(blurs, blursAfter, "an unchanged capture was blurred again")
+
+            // Now change what is behind: the blur must run and show it.
+            s.onActivity { it.left.setBackgroundColor(Color.GREEN) }
+            val shot = screenshot()
+            var blursChanged = 0
+            s.onActivity { blursChanged = it.blurView.blurCount }
+            assertTrue(blursChanged > blursAfter, "changed content was not blurred")
+            val (l, t, _, b) = bounds(s).toList()
+            val p = shot.getPixel(l + 20, (t + b) / 2)
+            assertTrue(Color.green(p) > 200 && red(p) < 40, "blur shows stale content: ${Integer.toHexString(p)}")
+        }
+    }
+
     @Test fun renderEffectPathOnlyOnApi31() {
         assumeTrue(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
         ActivityScenario.launch(BlurTestActivity::class.java).use { s ->

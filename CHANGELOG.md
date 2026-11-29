@@ -4,6 +4,11 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## Unreleased
 
+### Performance
+- **Adaptive downsampling:** with `BlurQuality.BALANCED` (the default) and `LOW`, large radii are now blurred at a lower resolution, keeping the blur radius in the buffer at 8 px or less (5 px for `LOW`). The result looks the same, because a blur that strong has no fine detail, but every per-frame cost scales with the buffer: capture, upload, GPU blur and the GLES readback. `HIGH` and `ULTRA` keep `downsample` exactly. On the Android 10 emulator (GLES path), a `BlurView` update went from 3.5 ms to 1.8–2.0 ms.
+- **Unchanged content is not blurred again:** the capture is double-buffered and compared with the previous one. When the window redraws for something unrelated (a spinner, a cursor, the surface's own children), the blur, texture upload and readback are skipped. That frame costs 0.04 ms instead of 2.7 ms. New: `ViewCapture.lastCaptureChanged`.
+- **Trace sections:** `BlurEngine:update`, `:capture`, `:blur` and `:record` show up in Perfetto and the Android Studio profiler. They cost nothing when tracing is off.
+
 ### Fixed
 - **`BlurSurfaceRenderer.skippedCapture`** was also `true` while a backend was still warming up. It now means only what it says: capture was skipped because the blur was a no-op.
 - **Device tests on CI emulators** (software GL):

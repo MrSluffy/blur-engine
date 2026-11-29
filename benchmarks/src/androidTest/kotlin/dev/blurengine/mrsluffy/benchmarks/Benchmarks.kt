@@ -184,11 +184,24 @@ class SurfaceBenchmark {
         }
     }
 
+    /**
+     * Moves the content behind the card by one pixel, back and forth, so every update captures
+     * something new. Unchanged captures skip the blur, which would otherwise be all this measures.
+     */
+    private var nudge = 1
+    private fun changeContent(a: ScrollActivity) {
+        a.scroll.scrollBy(0, nudge)
+        nudge = -nudge
+    }
+
     private fun update(algorithm: BlurAlgorithm) {
         launch(algorithm).use { s ->
             s.onActivity { a ->
                 val card = a.blurViews[1]
-                benchmark.measureRepeated { card.invalidateBlur() }
+                benchmark.measureRepeated {
+                    changeContent(a)
+                    card.invalidateBlur()
+                }
                 Log.i(TAG, "api=${Build.VERSION.SDK_INT} update renderer=${card.activeRenderer}")
             }
         }
@@ -197,6 +210,17 @@ class SurfaceBenchmark {
     @Test fun blurViewUpdate_auto() = update(BlurAlgorithm.AUTO)
     @Test fun blurViewUpdate_gles() = update(BlurAlgorithm.DUAL_KAWASE)
 
+    /** An update when nothing behind the card changed: capture, compare, and skip the blur. */
+    @Test fun blurViewUpdate_unchanged_gles() {
+        launch(BlurAlgorithm.DUAL_KAWASE).use { s ->
+            s.onActivity { a ->
+                val card = a.blurViews[1]
+                card.invalidateBlur()
+                benchmark.measureRepeated { card.invalidateBlur() }
+            }
+        }
+    }
+
     /** Steady-state cost of the effects on the default (AUTO) path. */
     private fun updateWith(name: String, setup: (BlurView) -> Unit) {
         launch(BlurAlgorithm.AUTO).use { s ->
@@ -204,7 +228,10 @@ class SurfaceBenchmark {
                 val card = a.blurViews[1]
                 setup(card)
                 card.invalidateBlur() // build effects and shaders before measuring
-                benchmark.measureRepeated { card.invalidateBlur() }
+                benchmark.measureRepeated {
+                    changeContent(a)
+                    card.invalidateBlur()
+                }
                 Log.i(TAG, "api=${Build.VERSION.SDK_INT} update $name renderer=${card.activeRenderer}")
             }
         }

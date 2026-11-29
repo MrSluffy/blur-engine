@@ -197,6 +197,10 @@ public open class BlurView @JvmOverloads constructor(
     /** Diagnostic for tests: the last frame shows the current config with its final render path. */
     internal val isSettled: Boolean get() = controller.isSettled
 
+    /** Diagnostics for tests: captures made, and blurs actually run (unchanged captures skip it). */
+    internal val captureCount: Int get() = controller.captureCount
+    internal val blurCount: Int get() = controller.blurCount
+
     /** Diagnostic for tests: the last frame applied glass refraction (API 33+). */
     internal val isRefracting: Boolean get() = controller.refractionActive
 

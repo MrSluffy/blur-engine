@@ -131,7 +131,9 @@ public object CaptureGeometry {
  *   resolution and cached. Inside a BitmapShader they still make the capture fail, and
  *   [lastFailure] holds the exception.
  *
- * Reuses one bitmap while the size stays the same. Main thread only.
+ * Double-buffered: each capture is drawn into a second bitmap and compared with the previous
+ * result (see [lastCaptureChanged]). Both bitmaps are reused while the size stays the same.
+ * Main thread only.
  */
 public class ViewCapture {
     private val canvas = CaptureCanvas()
@@ -140,6 +142,17 @@ public class ViewCapture {
 
     /** The most recent capture result, reused between frames. */
     public var bitmap: Bitmap? = null
+        private set
+
+    /** Where the next capture is drawn. Swapped with [bitmap] when the result changed. */
+    private var back: Bitmap? = null
+
+    /**
+     * False when the last capture produced exactly the same pixels, over the same region, as the
+     * one before it. [bitmap] is then the same object as before, so anything made from it, such
+     * as a blurred copy or a GPU texture, is still up to date and does not need redoing.
+     */
+    public var lastCaptureChanged: Boolean = true
         private set
 
     /** Why the last capture failed, or null if it succeeded. */
@@ -212,7 +225,13 @@ public class ViewCapture {
 
         val bw = CaptureGeometry.bitmapSize(rw, downsample)
         val bh = CaptureGeometry.bitmapSize(rh, downsample)
-        val bmp = ensureBitmap(bw, bh)
+        val previousLeft = regionLeft
+        val previousTop = regionTop
+        val previousWidth = regionWidth
+        val previousHeight = regionHeight
+        // Draw into the back buffer; the front one ([bitmap]) may be in a display list right now.
+        val bmp = ReusableBitmap.fit(back, bw, bh).also { back = it }
+        lastCaptureChanged = true
 
         bmp.eraseColor(Color.TRANSPARENT)
         canvas.setBitmap(bmp)
@@ -231,6 +250,18 @@ public class ViewCapture {
             below.clear()
             CaptureGuard.during(owner, below) { source.draw(canvas) }
             lastFailure = null
+            val front = bitmap
+            if (front != null && front.width == bw && front.height == bh &&
+                previousLeft == regionLeft && previousTop == regionTop &&
+                previousWidth == regionWidth && previousHeight == regionHeight && bmp.sameAs(front)
+            ) {
+                // Same pixels over the same region: keep the front buffer, so whatever was made
+                // from it last frame is still exact. The back buffer is overwritten next time.
+                lastCaptureChanged = false
+                return front
+            }
+            back = front
+            bitmap = bmp
             return bmp
         } catch (e: RuntimeException) {
             // Typically "Software rendering doesn't support hardware bitmaps".
@@ -242,13 +273,13 @@ public class ViewCapture {
         }
     }
 
-    /** Drops the bitmap. It is not recycled, because a display list may still reference it. */
+    /** Drops the bitmaps. They are not recycled, because a display list may still reference them. */
     public fun release() {
         bitmap = null
+        back = null
+        lastCaptureChanged = true
         canvas.clearCache()
     }
-
-    private fun ensureBitmap(w: Int, h: Int): Bitmap = ReusableBitmap.fit(bitmap, w, h).also { bitmap = it }
 }
 
 /**

@@ -3,7 +3,8 @@
 ## Summary
 
 - **API 31+ (RenderEffect path):** about 0.3 to 0.5 ms of main-thread time per blur surface per frame, with no allocations. The blur itself runs on the GPU.
-- **API 29 and 30 (GLES path):** 4 to 7 ms per surface per frame, mostly reading the blurred image back from the GPU. One or two surfaces on screen is fine; more can cost frames at 60 Hz.
+- **API 29 and 30 (GLES path):** about 2 ms per surface per frame with a strong blur, mostly reading the blurred image back from the GPU. Before adaptive downsampling (see below) it was 3.5 to 7 ms. Two or three surfaces on screen fit in a 60 Hz frame.
+- **Frames where nothing behind the blur changed** cost about 0.04 ms: the capture is compared with the previous one and the blur is skipped.
 - **Liquid glass** adds about 0.2 ms for its lighting. Refraction (API 33+) is a GPU shader; its main-thread cost hasn't been measured separately.
 - **Progressive blur** adds about 0.7 ms on the GLES path.
 - **Hidden blur is free:** at radius 0 or progress 0 the capture is skipped.
@@ -19,6 +20,24 @@ All numbers are from x86_64 emulators on one Windows PC, with debuggable builds.
 | Refresh rate | 60 Hz | 60 Hz |
 
 The microbenchmarks use AndroidX Benchmark and report medians. Timings drift between emulator sessions, by up to several times, so compare numbers within one table.
+
+## Adaptive downsampling and skipped blurs
+
+Every per-frame cost grows with the size of the blurred buffer. With `BlurQuality.BALANCED` (the default) and `LOW`, large radii are blurred at a lower resolution, so that the radius in the buffer stays at 8 px or less (5 px for `LOW`). A blur that strong has no detail finer than its radius, so screenshots of the showcase app at both resolutions look the same. `HIGH` and `ULTRA` use `downsample` exactly.
+
+Frames where the content behind the surface didn't change (a spinner or cursor elsewhere, the surface's own children animating) skip the blur entirely.
+
+`BlurView` update on the Android 10 emulator (GLES path), a 1080x600 card with a 64 px radius, median of the same session. The content behind is moved by 1 px each iteration, so every update has something new to blur, except in the last row:
+
+| | Before | After |
+| --- | --- | --- |
+| `AUTO` | 3.46 ms | 1.97 ms |
+| Dual Kawase | 3.51 ms | 1.83 ms |
+| Progressive blur | 3.68 ms | 2.00 ms |
+| Liquid glass | 2.91 ms | 2.42 ms |
+| Nothing changed behind the card | 2.73 ms | 0.04 ms |
+
+To see where frame time goes in your app, record a system trace: the engine's work appears as `BlurEngine:update`, with `capture`, `blur` and `record` inside it.
 
 ## Main-thread cost of one blur surface
 

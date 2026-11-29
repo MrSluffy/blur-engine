@@ -25,6 +25,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.os.Build
 import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
@@ -35,6 +36,7 @@ import dev.blurengine.mrsluffy.core.BlurAlgorithm
 import dev.blurengine.mrsluffy.core.BlurBackend
 import dev.blurengine.mrsluffy.core.BlurBackendException
 import dev.blurengine.mrsluffy.core.BlurConfig
+import dev.blurengine.mrsluffy.core.BlurQuality
 import dev.blurengine.mrsluffy.platform.BitmapImage
 import dev.blurengine.mrsluffy.platform.BlurRenderEffects
 import dev.blurengine.mrsluffy.platform.DeviceCapabilitiesDetector
@@ -191,6 +193,16 @@ public class BlurSurfaceRenderer(
     private var glesFailed = false
     private var blurred: Bitmap? = null
     private var captureImage: BitmapImage? = null
+    private var previousCaptureImage: BitmapImage? = null
+
+    /** The config the current blurred content was made with; null when there is none. */
+    private var blurredFor: BlurConfig? = null
+
+    /** Diagnostics for tests: successful captures, and blurs actually run (not skipped). */
+    internal var captureCount = 0
+        private set
+    internal var blurCount = 0
+        private set
     private var blurredImage: BitmapImage? = null
     private var loggedCaptureFailure = false
 
@@ -252,8 +264,16 @@ public class BlurSurfaceRenderer(
         val w = target.targetWidth
         val h = target.targetHeight
         if (!target.isTargetShown || w <= 0 || h <= 0) return
-        updateContent(w, h)
-        recordSurface(w, h)
+        // Trace sections show up in system traces (Perfetto, Android Studio profiler) and cost
+        // nothing when tracing is off.
+        Trace.beginSection(TRACE_UPDATE)
+        try {
+            updateContent(w, h)
+            Trace.beginSection(TRACE_RECORD)
+            try { recordSurface(w, h) } finally { Trace.endSection() }
+        } finally {
+            Trace.endSection()
+        }
     }
 
     /**
@@ -358,22 +378,53 @@ public class BlurSurfaceRenderer(
         target.getTargetLocationInWindow(location)
         val x = location[0]
         val y = location[1]
-        var captured = capture.capture(src, x, y, w, h, c.downsample, margin, owner = target)
+        val ds = captureDownsample(c)
+        Trace.beginSection(TRACE_CAPTURE)
+        var captured = try {
+            capture.capture(src, x, y, w, h, ds, margin, owner = target)
+        } finally {
+            Trace.endSection()
+        }
         // Drawing the source runs any pending layout (Compose lays out inside its draw), which can
         // move the target itself. If it moved, capture again at the new position.
         target.getTargetLocationInWindow(location)
         if (captured != null && (location[0] != x || location[1] != y)) {
-            captured = capture.capture(src, location[0], location[1], w, h, c.downsample, margin, owner = target)
+            Trace.beginSection(TRACE_CAPTURE)
+            captured = try {
+                capture.capture(src, location[0], location[1], w, h, ds, margin, owner = target)
+            } finally {
+                Trace.endSection()
+            }
         }
         if (captured == null) {
             reportCaptureFailure()
             hasContent = false
             return
         }
+        captureCount++
         trackSurfacesBelow()
+        // Same pixels as last frame, blurred with the same settings by the same path: the
+        // previous result is still exact. Skip the blur, the texture upload and the re-record.
+        // This is the common case when the window redraws for something unrelated (a spinner,
+        // a blinking cursor, the surface's own children animating).
+        // The nodes must still hold their recordings: when the window stops (app in the
+        // background), the system discards the display lists of every node it can reach,
+        // ours included.
+        val path = if (useRenderEffect(c)) PATH_RENDER_EFFECT else backend?.id
+        val recorded = node.hasDisplayList() && (c.gradient == null || path != PATH_RENDER_EFFECT || midNode.hasDisplayList())
+        if (!capture.lastCaptureChanged && hasContent && recorded && c == blurredFor && path != null && path == activePath) {
+            refracting = effectsRefract
+            lastUpdateMillis = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000f
+            return
+        }
         checkGeometry(captured)
-        val radius = c.radius / c.downsample
-        val result = if (useRenderEffect(c)) renderEffectPath(captured, c, radius) else bitmapPath(captured, c, radius)
+        val radius = c.radius / ds
+        Trace.beginSection(TRACE_BLUR)
+        val result = try {
+            if (useRenderEffect(c)) renderEffectPath(captured, c, radius) else bitmapPath(captured, c, radius)
+        } finally {
+            Trace.endSection()
+        }
         if (result == null) {
             // Backend still warming up: keep showing the previous frame, or the tint if there is none.
             if (!hasContent) tintOnly = true
@@ -381,6 +432,8 @@ public class BlurSurfaceRenderer(
             return
         }
         hasContent = result
+        blurredFor = if (result) c else null
+        if (result) blurCount++
         if (result) {
             contentWidth = captured.width
             contentHeight = captured.height
@@ -457,6 +510,8 @@ public class BlurSurfaceRenderer(
         capture.release()
         blurred = null
         captureImage = null
+        previousCaptureImage = null
+        blurredFor = null
         blurredImage = null
         hasContent = false
         skippedAsNoOp = false
@@ -464,6 +519,29 @@ public class BlurSurfaceRenderer(
         activePath = null
         effectDirty = true
         effectW = -1
+    }
+
+    /**
+     * The factor the capture is actually downsampled by. With [BlurQuality.BALANCED] (the default)
+     * and [BlurQuality.LOW], large radii raise it above [BlurConfig.downsample] until the blur
+     * radius in the buffer is at most [BALANCED_BUFFER_RADIUS] (or [LOW_BUFFER_RADIUS]) pixels.
+     *
+     * Every cost of a frame scales with the buffer's pixel count: the software capture, the
+     * texture upload, the GPU blur and, on the GLES path, the readback. A blur with sigma 4 or
+     * less also runs as one pass pair on the GPU, where a larger sigma makes Skia add downscale
+     * passes first. For blurs this strong, the lower resolution is not visible: the result has
+     * no detail finer than the radius anyway.
+     *
+     * [BlurQuality.HIGH] and [BlurQuality.ULTRA] use [BlurConfig.downsample] exactly.
+     */
+    private fun captureDownsample(c: BlurConfig): Int {
+        val bufferRadius = when (c.quality) {
+            BlurQuality.LOW -> LOW_BUFFER_RADIUS
+            BlurQuality.BALANCED -> BALANCED_BUFFER_RADIUS
+            else -> return c.downsample
+        }
+        val needed = Math.ceil((c.radius / bufferRadius).toDouble()).toInt()
+        return maxOf(c.downsample, minOf(needed, MAX_ADAPTIVE_DOWNSAMPLE))
     }
 
     /**
@@ -490,7 +568,7 @@ public class BlurSurfaceRenderer(
         val factories = if (glesFailed) listOf(SoftwareBlurBackend.fastFactory)
             else listOf(GlesBlurBackend.factory, SoftwareBlurBackend.fastFactory)
         val caps = capabilities
-        val backendConfig = backendConfig(c, c.radius / c.downsample)
+        val backendConfig = backendConfig(c, c.radius / captureDownsample(c))
         WARM_UP.execute {
             val created = runCatching {
                 BlurBackendSelector(factories).selectAndInitialize(backendConfig, caps).also { prime(it, backendConfig) }
@@ -575,7 +653,7 @@ public class BlurSurfaceRenderer(
             blurred = out
             blurredImage = BitmapImage(out)
         }
-        val input = captureImage?.takeIf { it.bitmap === captured } ?: BitmapImage(captured).also { captureImage = it }
+        val input = imageFor(captured)
         try {
             b.render(input, checkNotNull(blurredImage))
         } catch (e: BlurBackendException) {
@@ -598,6 +676,19 @@ public class BlurSurfaceRenderer(
         record(node, out)
         activePath = b.id
         return true
+    }
+
+    /**
+     * The capture alternates between two bitmaps (it is double-buffered), so keep a wrapper for
+     * each instead of allocating one per frame.
+     */
+    private fun imageFor(bitmap: Bitmap): BitmapImage {
+        captureImage?.let { if (it.bitmap === bitmap) return it }
+        previousCaptureImage?.let { if (it.bitmap === bitmap) return it }
+        return BitmapImage(bitmap).also {
+            previousCaptureImage = captureImage
+            captureImage = it
+        }
     }
 
     /**
@@ -675,5 +766,19 @@ public class BlurSurfaceRenderer(
             Thread(r, "BlurEngine-warmup").apply { isDaemon = true }
         }
         private const val TAG = "BlurEngine"
+
+        /** Largest blur radius in buffer pixels for BALANCED: sigma 4, one GPU pass pair. */
+        private const val BALANCED_BUFFER_RADIUS = 8f
+
+        /** Largest blur radius in buffer pixels for LOW: sigma 2.5, still free of visible blocks. */
+        private const val LOW_BUFFER_RADIUS = 5f
+
+        /** Adaptive downsampling never goes beyond this, so small surfaces keep a usable buffer. */
+        private const val MAX_ADAPTIVE_DOWNSAMPLE = 16
+
+        private const val TRACE_UPDATE = "BlurEngine:update"
+        private const val TRACE_CAPTURE = "BlurEngine:capture"
+        private const val TRACE_BLUR = "BlurEngine:blur"
+        private const val TRACE_RECORD = "BlurEngine:record"
     }
 }

@@ -24,6 +24,7 @@ public final class dev/blurengine/mrsluffy/capture/ViewCapture {
 	public static synthetic fun capture$default (Ldev/blurengine/mrsluffy/capture/ViewCapture;Landroid/view/View;IIIIIILjava/lang/Object;ILjava/lang/Object;)Landroid/graphics/Bitmap;
 	public static synthetic fun capture$default (Ldev/blurengine/mrsluffy/capture/ViewCapture;Landroid/view/View;Landroid/view/View;IILjava/lang/Object;ILjava/lang/Object;)Landroid/graphics/Bitmap;
 	public final fun getBitmap ()Landroid/graphics/Bitmap;
+	public final fun getLastCaptureChanged ()Z
 	public final fun getLastFailure ()Ljava/lang/Throwable;
 	public final fun getRegionHeight ()I
 	public final fun getRegionLeft ()I
