@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org): from 1.0.0 on, breaking changes to the public API only happen in a new major version. The public API of each module is recorded in `<module>/api/*.api` and checked on every build.
 
-## Unreleased
+## 1.0.1
 
 ### Performance
 - **Adaptive downsampling:** with `BlurQuality.BALANCED` (the default) and `LOW`, large radii are now blurred at a lower resolution, keeping the blur radius in the buffer at 8 px or less (5 px for `LOW`). The result looks the same, because a blur that strong has no fine detail, but every per-frame cost scales with the buffer: capture, upload, GPU blur and the GLES readback. `HIGH` and `ULTRA` keep `downsample` exactly. On the Android 10 emulator (GLES path), a `BlurView` update went from 3.5 ms to 1.8–2.0 ms.

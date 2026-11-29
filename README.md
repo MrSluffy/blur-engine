@@ -12,8 +12,8 @@ Real-time background blur, liquid glass and progressive blur for Android Views a
 
 ```kotlin
 dependencies {
-    implementation("io.github.mrsluffy:blur-view:1.0.0")     // Android Views
-    implementation("io.github.mrsluffy:blur-compose:1.0.0")  // Jetpack Compose (includes blur-view)
+    implementation("io.github.mrsluffy:blur-view:1.0.1")     // Android Views
+    implementation("io.github.mrsluffy:blur-compose:1.0.1")  // Jetpack Compose (includes blur-view)
 }
 ```
 

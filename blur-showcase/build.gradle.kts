@@ -26,8 +26,8 @@ android {
         applicationId = "dev.blurengine.mrsluffy.showcase"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
     buildTypes {
         // The demo recordings use the release build: debuggable builds run Compose much slower,
