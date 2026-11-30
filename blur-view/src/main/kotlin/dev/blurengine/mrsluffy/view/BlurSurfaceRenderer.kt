@@ -18,8 +18,10 @@ package dev.blurengine.mrsluffy.view
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
@@ -158,6 +160,7 @@ public class BlurSurfaceRenderer(
     private val location = IntArray(2)
     private val lighting = GlassLighting()
     private val masks = GradientMasks()
+    private var gradientComposite: Bitmap? = null
     private var glassEffects: Any? = null // GlassRenderEffects on API 33+, kept untyped for older APIs
 
     private var observer: ViewTreeObserver? = null
@@ -294,10 +297,29 @@ public class BlurSurfaceRenderer(
         surface.setPosition(0, 0, w, h) // clips to bounds by default
         val c = surface.beginRecording(w, h)
         try {
-            drawContent(c, w, h, hardware = true)
+            if (config.gradient != null && activePath != PATH_RENDER_EFFECT && hasContent) {
+                drawBitmapGradient(c, w, h)
+            } else {
+                drawContent(c, w, h, hardware = true)
+            }
         } finally {
             surface.endRecording()
         }
+    }
+
+    private fun drawBitmapGradient(c: Canvas, w: Int, h: Int) {
+        val current = gradientComposite
+        val composite = if (current != null && current.width == w && current.height == h) {
+            current
+        } else {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { gradientComposite = it }
+        }
+        val bitmapCanvas = Canvas(composite)
+        bitmapCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        drawSoftwareLevel(bitmapCanvas)
+        masks.prepare(w, h, checkNotNull(config.gradient), levels = 1)
+        bitmapCanvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), masks.full)
+        c.drawBitmap(composite, 0f, 0f, null)
     }
 
     /** Shared by the hardware recording and software frames. [c]'s origin is the target's top-left. */
@@ -522,6 +544,8 @@ public class BlurSurfaceRenderer(
         backendDirty = true
         capture.release()
         blurred = null
+        gradientComposite?.recycle()
+        gradientComposite = null
         captureImage = null
         previousCaptureImage = null
         blurredFor = null
