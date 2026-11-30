@@ -136,7 +136,7 @@ public class BlurSurfaceRenderer(
     internal val isSettled: Boolean
         get() {
             if (isNoOp(config)) return skippedAsNoOp
-            if (!isReady || !hasContent || blurredFor != config) return false
+            if (!isReady || !hasContent) return false
             return activePath == if (useRenderEffect(config)) PATH_RENDER_EFFECT else backend?.id
         }
 

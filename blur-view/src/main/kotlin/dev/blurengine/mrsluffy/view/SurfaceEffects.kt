@@ -16,10 +16,11 @@
 
 package dev.blurengine.mrsluffy.view
 
-import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import dev.blurengine.mrsluffy.core.BlurGradient
 import dev.blurengine.mrsluffy.core.GlassStyle
@@ -131,8 +132,8 @@ internal class GlassLighting {
  * Masks are rebuilt only when the size or gradient changes.
  */
 internal class GradientMasks {
-    val full = Paint().apply { blendMode = BlendMode.DST_IN }
-    val mid = Paint().apply { blendMode = BlendMode.DST_IN }
+    val full = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    val mid = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 
     private var keyW = -1
     private var keyH = -1
