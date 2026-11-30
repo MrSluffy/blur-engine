@@ -2,6 +2,17 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org): from 1.0.0 on, breaking changes to the public API only happen in a new major version. The public API of each module is recorded in `<module>/api/*.api` and checked on every build.
 
+## Unreleased
+
+### Fixed
+- **Stale blur after a warm-up (1.0.1 regression):** when a capture was taken while the GLES or software backend was still warming up, the next identical capture was skipped as "unchanged", so the surface kept showing a blur made from an older capture, for example from before it moved or resized. Seen with slow GPUs and software GL.
+- **Backend warm-up:**
+  - warm-ups queued for surfaces that were already detached (a quick detach, an activity recreated on rotation) no longer create a backend just to throw it away, so the surfaces still on screen get theirs sooner;
+  - a surface detached and attached again while its first warm-up ran now starts a new one, instead of staying unblurred until something else redraws the window.
+- **Device tests on CI:**
+  - System UI's "Application Not Responding" dialog, common while a software-GL emulator boots, covered every screenshot on API 34. CI and the test rules now dismiss it and hide new crash and ANR dialogs;
+  - the show/hide interruption tests allow for frames that take hundreds of milliseconds.
+
 ## 1.0.1
 
 ### Performance

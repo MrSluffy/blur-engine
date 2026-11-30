@@ -195,7 +195,12 @@ public class BlurSurfaceRenderer(
     private var captureImage: BitmapImage? = null
     private var previousCaptureImage: BitmapImage? = null
 
-    /** The config the current blurred content was made with; null when there is none. */
+    /**
+     * The config the current blurred content was made with, from the most recent capture. Null
+     * when there is no such content, including when the latest capture was not blurred (backend
+     * still warming up): then an identical next capture must not be skipped, because what is on
+     * screen came from an earlier capture.
+     */
     private var blurredFor: BlurConfig? = null
 
     /** Diagnostics for tests: successful captures, and blurs actually run (not skipped). */
@@ -212,8 +217,11 @@ public class BlurSurfaceRenderer(
 
     private val capabilities by lazy { DeviceCapabilitiesDetector.detect(host.context) }
 
-    /** Bumped on release, so a warm-up that finishes late is discarded. */
-    private var warmGeneration = 0
+    /**
+     * Bumped on release, so a warm-up that finishes late is discarded. Volatile: the warm-up
+     * thread also reads it, to skip work for a surface that has been released meanwhile.
+     */
+    @Volatile private var warmGeneration = 0
     private var warming = false
 
     /** Starts following [host]'s window. Call when the target is attached. */
@@ -427,6 +435,9 @@ public class BlurSurfaceRenderer(
         }
         if (result == null) {
             // Backend still warming up: keep showing the previous frame, or the tint if there is none.
+            // That frame was made from an older capture than the one just taken, so the next
+            // capture must be blurred even if it matches this one.
+            blurredFor = null
             if (!hasContent) tintOnly = true
             lastUpdateMillis = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000f
             return
@@ -570,7 +581,11 @@ public class BlurSurfaceRenderer(
         val caps = capabilities
         val backendConfig = backendConfig(c, c.radius / captureDownsample(c))
         WARM_UP.execute {
-            val created = runCatching {
+            // Warm-ups run one at a time. If this surface was released while the task waited
+            // (a quick detach, an activity recreated on rotation), creating the backend would
+            // only delay the warm-ups of surfaces still on screen: EGL setup and shader
+            // compilation take hundreds of milliseconds, and seconds with software GL.
+            val created = if (generation != warmGeneration) null else runCatching {
                 BlurBackendSelector(factories).selectAndInitialize(backendConfig, caps).also { prime(it, backendConfig) }
             }
                 .onFailure { Log.w(TAG, "no blur backend available", it) }
@@ -579,6 +594,9 @@ public class BlurSurfaceRenderer(
                 warming = false
                 if (generation != warmGeneration || backend != null) {
                     created?.release()
+                    // Released and attached again while this warm-up ran: it was for the old
+                    // attachment, and attach() didn't start another because one was running.
+                    if (isAttached && backend == null && !useRenderEffect(config)) warmUp(config)
                     return@post
                 }
                 backend = created

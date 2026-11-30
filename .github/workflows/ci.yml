@@ -98,8 +98,14 @@ jobs:
           disable-animations: true
           # One module at a time: the tests are screenshot-sensitive. Frame-rate checks are off,
           # because swiftshader is software GL and can't hold frame rates; correctness checks still run.
+          # System UI often misses its deadlines while a software-GL emulator boots, and its
+          # "Application Not Responding" dialog then covers the screen in every screenshot (API 34
+          # especially). Dismiss it and keep new crash/ANR dialogs hidden. The test rules do the
+          # same before each test, in case one appears later.
           script: |
             sleep 60
+            adb shell settings put global hide_error_dialogs 1
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
             ./gradlew :blur-platform:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timingAssertions=false
             ./gradlew :blur-view:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timingAssertions=false
             ./gradlew :blur-compose:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timingAssertions=false

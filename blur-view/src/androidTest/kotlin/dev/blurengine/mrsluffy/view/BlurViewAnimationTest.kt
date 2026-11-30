@@ -129,15 +129,15 @@ class BlurViewAnimationTest {
 
     @Test fun hideThenShow() {
         ActivityScenario.launch(BlurTestActivity::class.java).use { s ->
-            assertTrue(boundaryIsBlurred(s))
+            assertTrue(boundaryIsBlurred(s), "not blurred at the start")
             val hidden = CountDownLatch(1)
             s.onActivity { it.blurView.hide(200L) { hidden.countDown() } }
-            assertTrue(hidden.await(3, TimeUnit.SECONDS))
+            assertTrue(hidden.await(15, TimeUnit.SECONDS), "hide() did not finish")
             s.onActivity { assertEquals(View.INVISIBLE, it.blurView.visibility) }
             assertTrue(!boundaryIsBlurred(s), "still blurred after hide")
             val shown = CountDownLatch(1)
             s.onActivity { it.blurView.show(200L) { shown.countDown() } }
-            assertTrue(shown.await(3, TimeUnit.SECONDS))
+            assertTrue(shown.await(15, TimeUnit.SECONDS), "show() did not finish")
             s.onActivity {
                 assertEquals(View.VISIBLE, it.blurView.visibility)
                 assertEquals(40f, it.blurView.displayedConfig.radius)
@@ -154,7 +154,9 @@ class BlurViewAnimationTest {
             var radiusAtInterrupt = 0f
             s.onActivity { activity ->
                 val view = activity.blurView
-                view.hide(600L) { f -> hideFinished = f }
+                // Long enough that the interruption lands mid-way even at a few frames per second
+                // (software GL on CI). With 600 ms, one slow frame could take the hide almost to 0.
+                view.hide(3000L) { f -> hideFinished = f }
                 // Interrupt from a frame callback once the hide is visibly under way, so main-thread
                 // load on the emulator cannot shift when the interruption happens.
                 Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback {
@@ -169,14 +171,14 @@ class BlurViewAnimationTest {
                     }
                 })
             }
-            assertTrue(shown.await(5, TimeUnit.SECONDS))
+            assertTrue(shown.await(15, TimeUnit.SECONDS), "show() did not finish")
             assertEquals(false, hideFinished)
             assertTrue(radiusAtInterrupt in 1f..39f, "interrupt should happen mid-way, radius=$radiusAtInterrupt")
             s.onActivity {
                 assertEquals(View.VISIBLE, it.blurView.visibility)
                 assertEquals(40f, it.blurView.displayedConfig.radius)
             }
-            assertTrue(boundaryIsBlurred(s))
+            assertTrue(boundaryIsBlurred(s), "not blurred after show interrupted hide")
         }
     }
 

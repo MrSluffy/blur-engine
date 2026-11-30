@@ -26,6 +26,20 @@ import org.junit.rules.ExternalResource
  * `disable-animations`), which would make every animation jump to its end.
  * All three are restored afterwards.
  */
+/**
+ * Clears system windows that would cover the app in screenshots:
+ * - an open notification shade;
+ * - "Application Not Responding" dialogs. On slow emulators (software GL on CI) System UI often
+ *   misses its deadlines while booting, and its ANR dialog then sits on top of every test,
+ *   so screenshots show only the dialog (a flat 0xFFF0F0F3 on API 34).
+ * hide_error_dialogs keeps new crash and ANR dialogs from showing for the rest of the run.
+ */
+fun dismissSystemWindows(shell: (String) -> String) {
+    shell("settings put global hide_error_dialogs 1")
+    shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+    shell("cmd statusbar collapse")
+}
+
 class NoWindowAnimations : ExternalResource() {
     private val scales = mapOf(
         "window_animation_scale" to "0",
@@ -40,8 +54,7 @@ class NoWindowAnimations : ExternalResource() {
     }
 
     override fun before() {
-        // A notification shade left open covers the app and breaks every screenshot.
-        shell("cmd statusbar collapse")
+        dismissSystemWindows(::shell)
         for ((k, value) in scales) {
             saved[k] = shell("settings get global $k").takeIf { it.isNotEmpty() && it != "null" } ?: "1"
             shell("settings put global $k $value")

@@ -40,7 +40,11 @@ class NoWindowAnimations : ExternalResource() {
     }
 
     override fun before() {
-        // A notification shade left open covers the app and breaks every screenshot.
+        // An open notification shade, or an "Application Not Responding" dialog (System UI often
+        // misses deadlines while a software-GL CI emulator boots), covers the app in every
+        // screenshot. hide_error_dialogs keeps new crash and ANR dialogs from showing.
+        shell("settings put global hide_error_dialogs 1")
+        shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         shell("cmd statusbar collapse")
         for ((k, value) in scales) {
             saved[k] = shell("settings get global $k").takeIf { it.isNotEmpty() && it != "null" } ?: "1"
