@@ -161,7 +161,6 @@ public class BlurSurfaceRenderer(
     private val lighting = GlassLighting()
     private val masks = GradientMasks()
     private var gradientComposite: Bitmap? = null
-    private var loggedGradientComposite = false
     private var glassEffects: Any? = null // GlassRenderEffects on API 33+, kept untyped for older APIs
 
     private var observer: ViewTreeObserver? = null
@@ -318,17 +317,8 @@ public class BlurSurfaceRenderer(
         val bitmapCanvas = Canvas(composite)
         bitmapCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         drawSoftwareLevel(bitmapCanvas)
-        val beforeMask = composite.getPixel(w / 2, h - 6)
         masks.prepare(w, h, checkNotNull(config.gradient), levels = 1)
         bitmapCanvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), masks.full)
-        if (!loggedGradientComposite) {
-            loggedGradientComposite = true
-            val blurredPixel = blurred?.let {
-                Integer.toHexString(it.getPixel(it.width / 2, it.height / 2))
-            }
-            val compositePixel = Integer.toHexString(composite.getPixel(w / 2, h - 6))
-            Log.i(TAG, "legacy gradient path=$activePath blurred=$blurredPixel before=${Integer.toHexString(beforeMask)} after=$compositePixel")
-        }
         c.drawBitmap(composite, 0f, 0f, null)
     }
 

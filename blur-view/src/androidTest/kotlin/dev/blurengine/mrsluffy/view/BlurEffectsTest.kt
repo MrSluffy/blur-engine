@@ -88,7 +88,19 @@ class BlurEffectsTest {
 
     @Test fun progressiveBlurIsSharpAtTheStartAndBlurredAtTheEnd() {
         ActivityScenario.launch(BlurTestActivity::class.java).use { s ->
-            s.onActivity { it.blurView.gradient = BlurGradient.TopToBottom }
+            var blurCount = 0
+            s.onActivity {
+                blurCount = it.blurView.blurCount
+                it.blurView.gradient = BlurGradient.TopToBottom
+            }
+            assertTrue(
+                awaitOnMain(instrumentation) {
+                    val view = BlurTestActivity.current?.blurView ?: return@awaitOnMain false
+                    if (view.blurCount == blurCount) view.invalidate()
+                    view.blurCount > blurCount
+                },
+                "gradient config was not rendered",
+            )
             val shot = screenshot("gradient")
             val g = geometry(s)
             val nearTop = shot.getPixel(g.boundary, g.t + 6)
