@@ -88,24 +88,19 @@ class BlurEffectsTest {
 
     @Test fun progressiveBlurIsSharpAtTheStartAndBlurredAtTheEnd() {
         ActivityScenario.launch(BlurTestActivity::class.java).use { s ->
-            var blurCount = 0
-            s.onActivity {
-                blurCount = it.blurView.blurCount
-                it.blurView.gradient = BlurGradient.TopToBottom
-            }
-            assertTrue(
-                awaitOnMain(instrumentation) {
-                    val view = BlurTestActivity.current?.blurView ?: return@awaitOnMain false
-                    if (view.blurCount == blurCount) view.invalidate()
-                    view.blurCount > blurCount
-                },
-                "gradient config was not rendered",
-            )
-            val shot = screenshot("gradient")
+            s.onActivity { it.blurView.gradient = BlurGradient.TopToBottom }
             val g = geometry(s)
+            val bottomY = g.b - 6
+            val deadline = SystemClock.uptimeMillis() + SETTLE_TIMEOUT_MS
+            var shot = screenshot("gradient")
+            while (!mixed(shot.getPixel(g.boundary, bottomY)) && SystemClock.uptimeMillis() < deadline) {
+                shot.recycle()
+                SystemClock.sleep(200)
+                shot = screenshot("gradient")
+            }
             val nearTop = shot.getPixel(g.boundary, g.t + 6)
             val middle = shot.getPixel(g.boundary, (g.t + g.b) / 2)
-            val nearBottom = shot.getPixel(g.boundary, g.b - 6)
+            val nearBottom = shot.getPixel(g.boundary, bottomY)
             Log.i(tag, "api=${Build.VERSION.SDK_INT} gradient top=${hex(nearTop)} mid=${hex(middle)} bottom=${hex(nearBottom)}")
             assertTrue(!mixed(nearTop), "top of a top-to-bottom gradient should be sharp: ${hex(nearTop)}")
             assertTrue(mixed(nearBottom), "bottom should be blurred: ${hex(nearBottom)}")
