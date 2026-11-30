@@ -183,8 +183,9 @@ class BlurViewRobustnessTest {
         ActivityScenario.launch(MultiBlurActivity::class.java).use { s ->
             var views: List<BlurView> = emptyList()
             s.onActivity { a -> views = a.blurViews.toList() }
-            // Four backends warm up one after another on the shared background thread.
-            val all = awaitOnMain(instrumentation) {
+            // Four backends warm up one after another on the shared background thread, so allow
+            // four warm-ups' worth of time (each can take many seconds with software GL on CI).
+            val all = awaitOnMain(instrumentation, timeoutMs = 4 * SETTLE_TIMEOUT_MS) {
                 views.forEach { if (!it.isSettled) it.invalidate() }
                 views.all { it.isSettled }
             }

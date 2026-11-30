@@ -4,7 +4,7 @@
 
 - `minSdk` 29 (Android 10) or higher.
 - Hardware acceleration, which is on by default.
-- For Compose: the library is built with Compose BOM 2024.09.00 and Kotlin 2.0.20. Newer versions work.
+- For Compose: `blur-compose` is built with Compose BOM 2026.11.01 (Compose 1.13) and Kotlin 2.4, and brings in Compose 1.13. That requires `compileSdk` 37.1 or later in your app. Newer versions work.
 
 ## Install
 

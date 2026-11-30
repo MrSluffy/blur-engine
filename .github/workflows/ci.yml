@@ -66,8 +66,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 29: GLES path (Android 10). 34: RenderEffect path (Android 14).
-        api: [29, 34]
+        # 29: GLES path (Android 10). 35: RenderEffect and refraction paths (Android 15).
+        # Not 34: its emulator image's software-GL renderer crashes the whole emulator during the
+        # Compose progressive-blur test (reproduced locally on the same image; API 35 passes).
+        api: [29, 35]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

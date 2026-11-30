@@ -44,6 +44,8 @@ import dev.blurengine.mrsluffy.platform.GlassRenderEffects
 import dev.blurengine.mrsluffy.platform.GlesBlurBackend
 import dev.blurengine.mrsluffy.platform.SoftwareBlurBackend
 import dev.blurengine.mrsluffy.render.BlurBackendSelector
+import java.lang.ref.WeakReference
+import kotlin.math.ceil
 
 /** Where a blur surface is and how to redraw it. Implemented by [BlurView] and the Compose modifier. */
 public interface BlurTarget {
@@ -381,7 +383,7 @@ public class BlurSurfaceRenderer(
         // 3 sigma of margin (sigma = radius / 2) so the blur near the edges sees real content.
         // Glass refraction samples inward, so it needs no extra. Rounded up to MARGIN_STEP so an
         // animating radius does not resize buffers every frame.
-        val wanted = Math.ceil(c.radius * 1.5).toInt()
+        val wanted = ceil(c.radius * 1.5).toInt()
         val margin = minOf((wanted + MARGIN_STEP - 1) / MARGIN_STEP * MARGIN_STEP, MAX_MARGIN)
         target.getTargetLocationInWindow(location)
         val x = location[0]
@@ -580,52 +582,42 @@ public class BlurSurfaceRenderer(
             else listOf(GlesBlurBackend.factory, SoftwareBlurBackend.fastFactory)
         val caps = capabilities
         val backendConfig = backendConfig(c, c.radius / captureDownsample(c))
+        // The task holds this renderer only weakly. A warm-up can take seconds on slow GPUs and
+        // with software GL, and a strong reference would keep the view, and so a destroyed
+        // activity (after a rotation, say), reachable until it finished.
+        val self = WeakReference(this)
         WARM_UP.execute {
             // Warm-ups run one at a time. If this surface was released while the task waited
             // (a quick detach, an activity recreated on rotation), creating the backend would
             // only delay the warm-ups of surfaces still on screen: EGL setup and shader
             // compilation take hundreds of milliseconds, and seconds with software GL.
-            val created = if (generation != warmGeneration) null else runCatching {
+            val created = if (isStale(self, generation)) null else runCatching {
                 BlurBackendSelector(factories).selectAndInitialize(backendConfig, caps).also { prime(it, backendConfig) }
             }
                 .onFailure { Log.w(TAG, "no blur backend available", it) }
                 .getOrNull()
             MAIN.post {
-                warming = false
-                if (generation != warmGeneration || backend != null) {
-                    created?.release()
-                    // Released and attached again while this warm-up ran: it was for the old
-                    // attachment, and attach() didn't start another because one was running.
-                    if (isAttached && backend == null && !useRenderEffect(config)) warmUp(config)
-                    return@post
-                }
-                backend = created
-                backendDirty = true // apply the config current by now
-                target.invalidateTarget()
+                val renderer = self.get()
+                if (renderer == null) created?.release() else renderer.onWarmedUp(generation, created)
             }
         }
     }
 
-    /**
-     * Renders one tiny frame on the warm-up thread. GPU drivers often finish compiling shaders on
-     * the first draw rather than at link time, so without this the first real frame, on the main
-     * thread, would still stall.
-     */
-    private fun prime(b: BlurBackend, config: BlurConfig) {
-        val input = Bitmap.createBitmap(PRIME_SIZE, PRIME_SIZE, Bitmap.Config.ARGB_8888)
-        val output = Bitmap.createBitmap(PRIME_SIZE, PRIME_SIZE, Bitmap.Config.ARGB_8888)
-        try {
-            // A real radius, so the blur passes (not just copy and finish) are drawn once.
-            b.updateConfig(config.copy(radius = maxOf(config.radius, PRIME_RADIUS)))
-            b.render(BitmapImage(input), BitmapImage(output))
-            b.updateConfig(config)
-        } catch (e: BlurBackendException) {
-            Log.w(TAG, "${b.id} failed to prime", e)
-        } finally {
-            input.recycle()
-            output.recycle()
+    /** Main thread: installs the backend a warm-up made, or releases it if it is no longer wanted. */
+    private fun onWarmedUp(generation: Int, created: BlurBackend?) {
+        warming = false
+        if (generation != warmGeneration || backend != null) {
+            created?.release()
+            // Released and attached again while this warm-up ran: it was for the old
+            // attachment, and attach() didn't start another because one was running.
+            if (isAttached && backend == null && !useRenderEffect(config)) warmUp(config)
+            return
         }
+        backend = created
+        backendDirty = true // apply the config current by now
+        target.invalidateTarget()
     }
+
 
     private fun renderEffectPath(captured: Bitmap, c: BlurConfig, radius: Float): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
@@ -784,6 +776,37 @@ public class BlurSurfaceRenderer(
             Thread(r, "BlurEngine-warmup").apply { isDaemon = true }
         }
         private const val TAG = "BlurEngine"
+
+        /**
+         * Warm-up thread: true when the renderer is gone or was released after the warm-up was
+         * queued. A separate function, so no strong reference to the renderer stays on the
+         * warm-up thread's stack while the backend is being created.
+         */
+        private fun isStale(self: WeakReference<BlurSurfaceRenderer>, generation: Int): Boolean {
+            val renderer = self.get() ?: return true
+            return generation != renderer.warmGeneration
+        }
+
+        /**
+         * Renders one tiny frame on the warm-up thread. GPU drivers often finish compiling shaders
+         * on the first draw rather than at link time, so without this the first real frame, on the
+         * main thread, would still stall.
+         */
+        private fun prime(b: BlurBackend, config: BlurConfig) {
+            val input = Bitmap.createBitmap(PRIME_SIZE, PRIME_SIZE, Bitmap.Config.ARGB_8888)
+            val output = Bitmap.createBitmap(PRIME_SIZE, PRIME_SIZE, Bitmap.Config.ARGB_8888)
+            try {
+                // A real radius, so the blur passes (not just copy and finish) are drawn once.
+                b.updateConfig(config.copy(radius = maxOf(config.radius, PRIME_RADIUS)))
+                b.render(BitmapImage(input), BitmapImage(output))
+                b.updateConfig(config)
+            } catch (e: BlurBackendException) {
+                Log.w(TAG, "${b.id} failed to prime", e)
+            } finally {
+                input.recycle()
+                output.recycle()
+            }
+        }
 
         /** Largest blur radius in buffer pixels for BALANCED: sigma 4, one GPU pass pair. */
         private const val BALANCED_BUFFER_RADIUS = 8f

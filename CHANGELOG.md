@@ -9,9 +9,16 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - **Backend warm-up:**
   - warm-ups queued for surfaces that were already detached (a quick detach, an activity recreated on rotation) no longer create a backend just to throw it away, so the surfaces still on screen get theirs sooner;
   - a surface detached and attached again while its first warm-up ran now starts a new one, instead of staying unblurred until something else redraws the window.
+- **Warm-ups no longer keep a destroyed activity reachable:** a warm-up still running after a rotation held the view, and so the activity, until it finished, which takes seconds on slow GPUs. It now holds the renderer weakly.
 - **Device tests on CI:**
-  - System UI's "Application Not Responding" dialog, common while a software-GL emulator boots, covered every screenshot on API 34. CI and the test rules now dismiss it and hide new crash and ANR dialogs;
-  - the show/hide interruption tests allow for frames that take hundreds of milliseconds.
+  - System UI's "Application Not Responding" dialog, common while a software-GL emulator boots, covered every screenshot. CI and the test rules now dismiss it and hide new crash and ANR dialogs;
+  - the show/hide interruption tests, and the test with four queued warm-ups, allow for frames that take hundreds of milliseconds;
+  - the RenderEffect leg runs on API 35 instead of 34, whose emulator image crashes during the Compose progressive-blur test.
+
+### Changed
+- **Toolchain:** AGP 9.5, Kotlin 2.4, Gradle 9.9, Compose BOM 2026.11.01 (Compose 1.13), Dokka 2.3, maven-publish 0.37.
+- **compileSdk 37.1** for every module, which Compose 1.13 requires. **Apps that use `blur-compose` now need compileSdk 37.1 or later too**, because the library brings in Compose 1.13. `minSdk` stays 29. The sample apps keep `targetSdk` 35.
+- **API docs:** `./gradlew dokkaGenerate` (Dokka 2) replaces `dokkaHtmlMultiModule`, with all modules in `build/dokka/html`.
 
 ## 1.0.1
 
