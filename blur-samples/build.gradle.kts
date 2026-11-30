@@ -21,7 +21,9 @@ plugins {
 
 android {
     namespace = "dev.blurengine.mrsluffy.samples"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "dev.blurengine.mrsluffy.samples"

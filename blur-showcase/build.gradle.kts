@@ -20,7 +20,9 @@ plugins {
 }
 android {
     namespace = "dev.blurengine.mrsluffy.showcase"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     defaultConfig {
         applicationId = "dev.blurengine.mrsluffy.showcase"
         minSdk = 29

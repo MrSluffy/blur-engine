@@ -81,6 +81,12 @@ subprojects {
     }
 }
 
+// API reference for all published modules in one site: ./gradlew dokkaGenerate
+// Output: build/dokka/html. Dokka 2 only aggregates the modules listed here.
+dependencies {
+    publishedModules.forEach { dokka(project(":$it")) }
+}
+
 // The public API of every published module is recorded in <module>/api/*.api.
 // `apiCheck` (part of `check`) fails when it changes; run `apiDump` to accept an intended change.
 apiValidation {

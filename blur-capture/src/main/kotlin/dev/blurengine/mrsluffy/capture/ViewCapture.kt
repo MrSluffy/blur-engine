@@ -16,6 +16,7 @@
 
 package dev.blurengine.mrsluffy.capture
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -201,6 +202,11 @@ public class ViewCapture {
      * Same as the View overload, for a target that is not a View (for example a composable):
      * [targetLeft] and [targetTop] are its position in window coordinates, [w] x [h] its size.
      */
+    // Lint: Bitmap.sameAs is @WorkerThread from API 37, because comparing large bitmaps is slow.
+    // Capture has to run on the main thread (it draws the view tree), and these bitmaps are
+    // downsampled, usually a few hundred pixels per side: comparing costs well under 0.1 ms,
+    // against several milliseconds saved when the blur can be skipped.
+    @SuppressLint("ThreadConstraint")
     public fun capture(
         source: View,
         targetLeft: Int,

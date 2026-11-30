@@ -80,7 +80,7 @@ mkdocs build --strict   # what CI runs
 
 `.github/workflows/pages.yml` builds the site on every pull request that touches the docs, and publishes it to GitHub Pages on pushes to `development`. Pages must be set to deploy from GitHub Actions (Settings → Pages → Source).
 
-API reference: `./gradlew dokkaHtmlMultiModule`.
+API reference: `./gradlew dokkaGenerate`, written to `build/dokka/html`.
 
 ## License
 

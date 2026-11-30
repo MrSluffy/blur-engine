@@ -20,7 +20,9 @@ plugins {
 
 android {
     namespace = "dev.blurengine.mrsluffy.render"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 29
